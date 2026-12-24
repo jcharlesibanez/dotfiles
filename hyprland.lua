@@ -37,8 +37,8 @@ hl.monitor({
 
 -- Set programs that you use
 local terminal    = "kitty"
-local fileManager = "dolphin"
-local menu        = "hyprlauncher"
+local fileManager = os.getenv("HOME") .. "/.local/bin/dolphin-red"
+local menu        = "wofi --show drun"
 local browser     = "brave"
 local ai          = "chatgpt --ozone-platform=wayland"
 
@@ -147,9 +147,14 @@ hl.config({
 
         blur = {
             enabled   = true,
-            size      = 4,
-            passes    = 1,
-            vibrancy  = 0.1696,
+            size      = 6,
+            passes    = 3,       -- more passes = smoother frost, slightly more GPU
+            noise     = 0.03,    -- fine grain, like real frosted glass
+            contrast  = 1.0,
+            brightness = 0.85,   -- darkens the glass a little so text stays readable
+            vibrancy  = 0.35,    -- colours glow through
+            vibrancy_darkness = 0.2,
+            popups    = true,    -- right-click menus etc.
         },
     },
 
@@ -397,12 +402,14 @@ hl.bind(mainMod .. " + W", hl.dsp.exec_cmd(ai))
 hl.bind(mainMod .. " + E", hl.dsp.exec_cmd(fileManager))
 hl.bind(mainMod .. " + V", hl.dsp.window.float({ action = "toggle" }))
 hl.bind(mainMod .. " + R", hl.dsp.exec_cmd(menu))
+hl.bind("ALT + space", hl.dsp.exec_cmd(menu))
 hl.bind(mainMod .. " + P", hl.dsp.window.pseudo())
 hl.bind(mainMod .. " + J", hl.dsp.layout("togglesplit"))    -- dwindle only
 hl.bind(mainMod .. " + H", hl.dsp.focus({ direction = "left" }))
 hl.bind(mainMod .. " + L", hl.dsp.focus({ direction = "right" }))
 hl.bind(mainMod .. " + N", hl.dsp.exec_cmd("swaync-client -t -sw"))
 hl.bind(mainMod .. " + G", hl.dsp.exec_cmd("grok-bot"))
+hl.bind(mainMod .. " + K", hl.dsp.exec_cmd(os.getenv("HOME") .. "/.local/bin/notes --new")) -- encrypted notes
 hl.bind(mainMod .. " + F", hl.dsp.window.fullscreen({ mode = "fullscreen" }))
 -- Screenshot (select region -> save to ~/Pictures/Screenshots and copy to clipboard)
 hl.bind("Print", hl.dsp.exec_cmd('region=$(slurp) && mkdir -p ~/Pictures/Screenshots && grim -g "$region" - | tee ~/Pictures/Screenshots/screenshot-$(date +%Y%m%d-%H%M%S).png | wl-copy'))
@@ -487,6 +494,25 @@ hl.window_rule({
 -- })
 -- overlayLayerRule:set_enabled(false)
 
+-- Frosted glass behind the bar and notifications. ignore_alpha skips the (nearly) transparent
+-- parts, so only the pills and cards are blurred, not the whole strip.
+hl.layer_rule({
+    name  = "glass-waybar",
+    match = { namespace = "^waybar$" },
+    blur = true, blur_popups = true, ignore_alpha = 0.1,
+})
+hl.layer_rule({
+    name  = "glass-swaync",
+    match = { namespace = "^swaync-.*$" },
+    blur = true, ignore_alpha = 0.3,
+})
+
+hl.layer_rule({
+    name  = "glass-wofi",
+    match = { namespace = "^wofi$" },
+    blur = true, ignore_alpha = 0.3, animation = "popin 85%",
+})
+
 -- Hyprland-run windowrule
 hl.window_rule({
     name  = "move-hyprland-run",
@@ -495,3 +521,51 @@ hl.window_rule({
     move  = "20 monitor_h-120",
     float = true,
 })
+
+-- Encrypted notes are blacked out in screenshots, recordings and screen sharing: the notes window,
+-- and any terminal while the `notes` menu is open in it (it sets this title until it closes).
+hl.window_rule({
+    name  = "hide-notes-window",
+    match = { class = "^local\\.notes$" },
+    no_screen_share = true,
+})
+hl.window_rule({
+    name  = "hide-notes-menu",
+    match = { title = "^notes \\(private\\)$" },
+    no_screen_share = true,
+})
+
+-- The "note text copied" pill beside the bar's right-hand section: same glass, also left out
+hl.layer_rule({
+    name  = "notes-pill",
+    match = { namespace = "^notes-pill$" },
+    blur = true, ignore_alpha = 0.1, no_anim = true, no_screen_share = true,
+})
+
+-- Mission Control overview on Super+Tab (settings in mission-control.lua). If that file ever
+-- breaks, the rest of this config still works.
+local mc_ok, mc_err = pcall(require, "mission-control")
+if not mc_ok then hl.exec_cmd("notify-send 'Mission Control config error'") ; print(mc_err) end
+
+-- Drop-down terminal on Super+` : one kitty on a hidden workspace that slides over whatever
+-- you're doing. It keeps running while hidden; if you exit it, the next press starts a new one.
+hl.on("workspace.created", function(ws)
+    if ws.is_empty and ws.addressable_name == "special:dropdown" then
+        hl.exec_cmd("env NO_FASTFETCH=1 DROPDOWN=1 kitty --config ~/.config/kitty/dropdown.conf --class dropdown")
+    end
+end)
+hl.window_rule({
+    name  = "dropdown",
+    match = { class = "^dropdown$" },
+    float = true,
+    size  = "monitor_w*0.55 108",      -- starting size; kitty/dropdown_autosize.py grows it
+    move  = "monitor_w*0.225 40",
+    workspace = "special:dropdown",
+})
+hl.animation({ leaf = "specialWorkspace", enabled = true, speed = 3, bezier = "easeOutQuint", style = "slidefadevert -50%" })
+hl.config({ decoration = { dim_special = 0 } }) -- don't darken what shows through it
+hl.bind(mainMod .. " + grave", hl.dsp.workspace.toggle_special("dropdown"))
+
+-- Physics cursor (settings in physics-cursor.lua)
+local pc_ok, pc_err = pcall(require, "physics-cursor")
+if not pc_ok then hl.exec_cmd("notify-send 'Physics cursor config error'") ; print(pc_err) end
